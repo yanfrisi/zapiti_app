@@ -23,7 +23,8 @@ void main() {
   const companionSignalResponseDelay = Duration(milliseconds: 400);
   const beforeCompanionSignalResponse = Duration(milliseconds: 399);
   const postOrderVisualDelay = Duration(milliseconds: 220);
-  const rivalBotUnaffectedProbe = Duration(milliseconds: 2100);
+  // Let the rival show its signal and think within the 3-second order window.
+  const rivalBotUnaffectedProbe = Duration(milliseconds: 2600);
   const finishAutoBotFlow = Duration(seconds: 9);
   const incomingBetCardPreviewDuration = Duration(milliseconds: 700);
   const incomingBetCardPreviewFadeDuration = Duration(milliseconds: 90);
@@ -1923,6 +1924,7 @@ void main() {
 
     final gameState = tester.state(find.byType(GameScreen)) as dynamic;
     gameState.prepareRivalBotTurnScenarioForTesting();
+    gameState.setBotBetRollForTesting(1.0);
 
     expect(gameState.shouldOpenCompanionOrderWindowForTesting(), isFalse);
     final advance = gameState.advanceBotsForTesting();
@@ -1933,7 +1935,7 @@ void main() {
           .offlineRuntimeSnapshotForTesting()['companionOrderWindowPlayerId'],
       isNull,
     );
-    await tester.pump(rivalBotUnaffectedProbe);
+    await pumpTimersInSlices(tester, rivalBotUnaffectedProbe);
     expect(gameState.gameController.playedCards, hasLength(1));
     expect(
       gameState.offlineRuntimeSnapshotForTesting()['botCardSelections'],
