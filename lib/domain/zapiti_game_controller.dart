@@ -259,7 +259,7 @@ class ZapitiGameController {
           : 'Ambos equipos están al ver.';
       status = '$status $summary Decide antes de jugar.';
     } else if (alVerTeamIds.length == 2) {
-      status = '$status Ambos equipos estÃ¡n al ver. La mano vale '
+      status = '$status Ambos equipos están al ver. La mano vale '
           '${AlVerRules.playPoints} chinos.';
     }
     _log(status);
@@ -729,17 +729,12 @@ class ZapitiGameController {
   }
 
   int _awardedTrucoPoints(int teamId, int nominalValue) {
-    final points = TrucoRules.awardedPointsForTeam(
+    return TrucoRules.awardedPointsForTeam(
       teamScore: score[teamId]!,
       targetScore: targetScore,
       nominalValue: nominalValue,
+      playingAlVer: alVerState == AlVerState.playing && alVerTeamIds.isNotEmpty,
     );
-    if (alVerState == AlVerState.playing &&
-        alVerTeamIds.isNotEmpty &&
-        points < AlVerRules.playPoints) {
-      return AlVerRules.playPoints;
-    }
-    return points;
   }
 
   int _awardedHandPoints() {
@@ -749,14 +744,7 @@ class ZapitiGameController {
           ? AlVerRules.playPoints
           : handValue;
     }
-    if (alVerState == AlVerState.playing && alVerTeamIds.isNotEmpty) {
-      return _awardedTrucoPoints(progress.winningTeamId!, handValue);
-    }
-    return TrucoRules.awardedPointsForTeam(
-      teamScore: score[progress.winningTeamId]!,
-      targetScore: targetScore,
-      nominalValue: handValue,
-    );
+    return _awardedTrucoPoints(progress.winningTeamId!, handValue);
   }
 
   Map<String, List<SpanishCard>> _dealRandomHands() {

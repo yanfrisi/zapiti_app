@@ -3,6 +3,7 @@ import 'package:zapiti_app/domain/bet_state.dart';
 import 'package:zapiti_app/domain/observable_game_state.dart';
 import 'package:zapiti_app/domain/possible_deal_sampler.dart';
 import 'package:zapiti_app/domain/played_card.dart';
+import 'package:zapiti_app/domain/round_result.dart';
 import 'package:zapiti_app/domain/round_rules.dart';
 import 'package:zapiti_app/domain/simulation_events.dart';
 import 'package:zapiti_app/domain/simulation_game_engine.dart';
@@ -16,7 +17,12 @@ void main() {
   const engine = DefaultSimulationGameEngine();
   const factory = DefaultSimulationStateFactory();
 
-  ObservableGameState observable() {
+  ObservableGameState observable({
+    int teamScore = 0,
+    BetLevel acceptedLevel = BetLevel.none,
+    bool playingAlVer = false,
+    List<RoundResult> completedTricks = const [],
+  }) {
     return ObservableGameState(
       botPlayerId: ZapitiPlayers.human.id,
       players: ZapitiPlayers.tableOrder,
@@ -26,19 +32,60 @@ void main() {
       publiclyKnownCardsByPlayerId: const {},
       currentPlayerId: ZapitiPlayers.human.id,
       trickLeaderId: ZapitiPlayers.human.id,
-      betState: const BetState(
-        acceptedLevel: BetLevel.none,
+      betState: BetState(
+        acceptedLevel: acceptedLevel,
         proposedLevel: null,
         proposingTeam: null,
         respondingTeam: null,
         lastRaisingTeam: null,
         responsePending: false,
       ),
-      score: const {1: 0, 2: 0},
+      score: {1: teamScore, 2: 0},
+      playingAlVer: playingAlVer,
       roundWins: const {1: 0, 2: 0},
+      completedTricks: completedTricks,
       visibleSignals: const [],
     );
   }
+
+  test('simula el límite a 29 y el cierre de partida al ver', () {
+    const deal = PossibleDeal({
+      'p1': [SpanishCard(value: 1, suit: Suit.espadas)],
+      'p2': [SpanishCard(value: 3, suit: Suit.copas)],
+      'p3': [SpanishCard(value: 4, suit: Suit.bastos)],
+      'p4': [SpanishCard(value: 7, suit: Suit.oros)],
+    });
+    const firstWinner = PlayedCard(
+      player: ZapitiPlayers.human,
+      card: SpanishCard(value: 3, suit: Suit.espadas),
+    );
+
+    for (final (initial, level, alVer, expected) in [
+      (0, BetLevel.truco, false, 3),
+      (27, BetLevel.truco, false, 29),
+      (29, BetLevel.none, true, 30),
+    ]) {
+      var state = factory.create(
+        observableState: observable(
+          teamScore: initial,
+          acceptedLevel: level,
+          playingAlVer: alVer,
+          completedTricks: const [
+            RoundResult(winner: firstWinner, playedCards: [firstWinner]),
+          ],
+        ),
+        possibleDeal: deal,
+      );
+      for (final player in ZapitiPlayers.tableOrder) {
+        state = engine
+            .playCard(state, player.id, deal.handsByPlayerId[player.id]!.single)
+            .nextState;
+      }
+
+      expect(state.isHandFinished, isTrue);
+      expect(state.score[1], expected);
+    }
+  });
 
   test('construye estado simulado valido', () {
     const deal = PossibleDeal({

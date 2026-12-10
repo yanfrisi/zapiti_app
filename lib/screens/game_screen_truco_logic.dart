@@ -417,23 +417,11 @@ extension _GameScreenTrucoLogic on _GameScreenState {
     }
 
     // Direct card orders must be resolved before any automatic truco call.
-    final hasVoyATiOrder = _activeStrategicSignals.any(
-      (signal) =>
-          signal.type == StrategicSignalType.voyATi &&
-          signal.teamId == bot.teamId &&
-          signal.handVersion == _handVersion &&
-          signal.trickIndex == _roundHistory.length,
-    );
-    final hasVenAMiOrder = _activeStrategicSignals.any(
-      (signal) =>
-          signal.type == StrategicSignalType.venAMi &&
-          signal.teamId == bot.teamId &&
-          signal.handVersion == _handVersion &&
-          signal.trickIndex == _roundHistory.length,
-    );
     if (_forceHighestRequestedPlayerIds.contains(bot.id) ||
-        hasVoyATiOrder ||
-        hasVenAMiOrder) {
+        _forceWinRequestedPlayerIds.contains(bot.id) ||
+        _forceLowestRequestedPlayerIds.contains(bot.id) ||
+        _hasCardOrder(bot, StrategicSignalType.voyATi) ||
+        _hasCardOrder(bot, StrategicSignalType.venAMi)) {
       return null;
     }
     if (_pendingTrucoValue != null ||
@@ -451,8 +439,31 @@ extension _GameScreenTrucoLogic on _GameScreenState {
 
   BetAction? _betEvaluatorChoose(Player player) {
     final opponent = TeamRules.opponentOf(player.teamId);
-    final evaluation = _botBetValueEvaluator.evaluateHand(
-      ownHand: _hands[player.id] ?? const <SpanishCard>[],
+    final hand = _hands[player.id] ?? const <SpanishCard>[];
+    final legalActions = _game.legalBetActionsForPlayer(player);
+    if (legalActions.isEmpty) return null;
+    final isResponse = legalActions.contains(const BetAction.accept());
+    final teammateCards = isResponse || player.id == _companionPlayer.id
+        ? _knownTeammateCards(player)
+        : const <String, List<SpanishCard>>{};
+    final hasTeammateSupport = teammateCards.isNotEmpty
+        ? teammateCards.values.expand((cards) => cards).any(
+              (card) => ZapitiRules.strength(card) >= 80,
+            )
+        : _signalContextFor(player).signals.any((signal) =>
+            signal.type == StrategicSignalType.cardSignal &&
+            signal.teamId == player.teamId &&
+            signal.issuerPlayerId != player.id &&
+            _isStrongSignal(signal.label));
+    final deferOpening = _roundHistory.isEmpty &&
+        BotStrategy.shouldSaveZapitiBehindTeammate(
+          teamId: player.teamId,
+          hand: hand,
+          playedCards: _playedCards,
+        ) &&
+        !hasTeammateSupport;
+    final fallback = _botBetValueEvaluator.evaluateHand(
+      ownHand: hand,
       cardsOnTable: _playedCards.length,
       teamRoundWins: _roundWins[player.teamId]!,
       opponentRoundWins: _roundWins[opponent]!,
@@ -460,7 +471,27 @@ extension _GameScreenTrucoLogic on _GameScreenState {
       opponentHasStrongSignal:
           _isStrongSignal(_opponentSignalsSeenByTeam[player.teamId]),
     );
-    final legalActions = _game.legalBetActionsForPlayer(player);
+    final evaluation = _botBetValueEvaluator.evaluatePosition(
+      state: ObservableGameState.fromController(
+        players: _players,
+        botPlayerId: player.id,
+        hands: _hands,
+        playedCards: _playedCards,
+        score: _score,
+        roundWins: _roundWins,
+        currentPlayerId: _currentPlayer.id,
+        trickLeaderId: _players[_game.leadIndex].id,
+        betState: _betState,
+        visibleSignals: const [],
+        completedTricks: _roundHistory,
+        publiclyKnownCardsByPlayerId: teammateCards,
+      ),
+      fallback: fallback,
+      samples: _isMultiplayerMatch || (!isResponse && teammateCards.isEmpty)
+          ? 0
+          : 32,
+      handValue: _game.pendingTrucoValue ?? _game.handValue,
+    );
     final chosen = _botBetValueEvaluator.chooseAction(
       legalActions: legalActions,
       hand: evaluation,
@@ -470,6 +501,7 @@ extension _GameScreenTrucoLogic on _GameScreenState {
       acceptedValue: _game.handValue,
       pendingValue: _game.pendingTrucoValue ?? _game.handValue,
       difficulty: _botDifficultyFor(player),
+      deferOpening: deferOpening,
     );
     final openingCalls = legalActions
         .where(
@@ -500,7 +532,17 @@ extension _GameScreenTrucoLogic on _GameScreenState {
         'estimatedWinProbability': evaluation.winProbability,
         'openingActionValue': openingValue,
         'requiredMargin': requiredMargin,
+        'deferredToSaveZapiti': deferOpening,
         'decision': chosen?.type == BetActionType.call,
+      });
+    }
+    if (isResponse) {
+      _logGameplay('bet', 'truco_response_evaluation', fields: {
+        'player': player.id,
+        'estimatedWinProbability': evaluation.winProbability,
+        'estimatedLossProbability': evaluation.lossProbability,
+        'confidence': evaluation.confidence,
+        'action': chosen?.type.name,
       });
     }
     return chosen;

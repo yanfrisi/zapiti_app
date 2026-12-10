@@ -12,6 +12,7 @@ class BotDecisionContext {
   final List<SpanishCard> hand;
   final Map<String, List<SpanishCard>> hands;
   final Map<String, List<SpanishCard>> publiclyKnownCardsByPlayerId;
+  final Map<String, List<SpanishCard>> teammateCardsByPlayerId;
   final List<PlayedCard> playedCards;
   final int teamRoundWins;
   final int opponentRoundWins;
@@ -27,6 +28,8 @@ class BotDecisionContext {
   final int trickIndex;
   final BetState betState;
   final Map<int, int> score;
+  final int targetScore;
+  final bool playingAlVer;
   final List<RoundResult> roundHistory;
 
   const BotDecisionContext({
@@ -36,6 +39,7 @@ class BotDecisionContext {
     required this.hand,
     required this.hands,
     this.publiclyKnownCardsByPlayerId = const {},
+    this.teammateCardsByPlayerId = const {},
     required this.playedCards,
     required this.teamRoundWins,
     required this.opponentRoundWins,
@@ -58,6 +62,8 @@ class BotDecisionContext {
       responsePending: false,
     ),
     this.score = const {1: 0, 2: 0},
+    this.targetScore = 30,
+    this.playingAlVer = false,
     this.roundHistory = const <RoundResult>[],
   });
 }

@@ -85,13 +85,18 @@ class MonteCarloBotPolicy implements BotPolicy {
         for (final player in context.players)
           player.id: context.hands[player.id]?.length ?? 0,
       },
-      publiclyKnownCardsByPlayerId: context.publiclyKnownCardsByPlayerId,
+      publiclyKnownCardsByPlayerId: {
+        ...context.publiclyKnownCardsByPlayerId,
+        ...context.teammateCardsByPlayerId,
+      },
       currentPlayerId: context.bot.id,
       trickLeaderId: context.playedCards.isEmpty
           ? context.bot.id
           : context.playedCards.first.player.id,
       betState: context.betState,
       score: context.score,
+      targetScore: context.targetScore,
+      playingAlVer: context.playingAlVer,
       roundWins: {
         context.bot.teamId: context.teamRoundWins,
         3 - context.bot.teamId: context.opponentRoundWins,
@@ -102,10 +107,18 @@ class MonteCarloBotPolicy implements BotPolicy {
       handVersion: context.handVersion,
       trickIndex: context.trickIndex,
     );
+    final config =
+        MonteCarloDifficultyConfigs.forDifficulty(context.difficulty);
+    if (context.teammateCardsByPlayerId.isNotEmpty && context.hand.length > 1) {
+      return selector
+          .compareHandPlans(state: observable, config: config)
+          .first
+          .card;
+    }
     return selector.selectCard(
       botPlayerId: context.bot.id,
       state: observable,
-      config: MonteCarloDifficultyConfigs.forDifficulty(context.difficulty),
+      config: config,
     );
   }
 }
@@ -213,8 +226,32 @@ class BotPolicySelector {
   const BotPolicySelector._();
 
   static SpanishCard chooseCard(BotDecisionContext context) {
-    if (context.prioritizeFirstTrick && context.trickIndex == 0) {
-      return const HeuristicBotPolicy().chooseCard(context);
+    if (context.trickIndex == 0) {
+      if (context.teammateCardsByPlayerId.isEmpty &&
+          BotStrategy.shouldSaveZapitiBehindTeammate(
+            teamId: context.bot.teamId,
+            hand: context.hand,
+            playedCards: context.playedCards,
+          )) {
+        return context.hand
+            .reduce((a, b) => BotStrategy.compareByStrength(a, b) <= 0 ? a : b);
+      }
+      if (context.prioritizeFirstTrick) {
+        if (context.playedCards.isEmpty &&
+            BotStrategy.hasLoneZapiti(context.hand)) {
+          final alternatives = context.hand
+              .where((card) => BotStrategy.strengthOf(card) < 100)
+              .toList()
+            ..sort(BotStrategy.compareByStrength);
+          return BotStrategy.strengthOf(alternatives.last) >= 60
+              ? alternatives.last
+              : alternatives.first;
+        }
+        return const HeuristicBotPolicy().chooseCard(context);
+      }
+    }
+    if (context.teammateCardsByPlayerId.isNotEmpty) {
+      return MonteCarloBotPolicy().chooseCard(context);
     }
     return forDifficulty(context.difficulty).chooseCard(context);
   }

@@ -45,8 +45,90 @@ void main() {
     const teammate = Player(id: 'mate', name: 'Mate', teamId: 2);
     const rearRival = Player(id: 'rear', name: 'Rear', teamId: 1);
 
-    test(
-        'AI-006 transfiere cartas conocidas a Monte Carlo sin revelar otras manos',
+    test('compara el reparto entero y usa el Zapiti si evita perderlo', () {
+      const zapiti = SpanishCard(value: 4, suit: Suit.bastos);
+      const lowCard = SpanishCard(value: 5, suit: Suit.copas);
+      const firstWinner = PlayedCard(
+        player: rival,
+        card: SpanishCard(value: 3, suit: Suit.copas),
+      );
+      const state = ObservableGameState(
+        botPlayerId: 'bot',
+        players: [bot, rival, teammate, rearRival],
+        botHand: [zapiti, lowCard],
+        playedCards: [
+          PlayedCard(
+              player: rival, card: SpanishCard(value: 7, suit: Suit.oros)),
+          PlayedCard(
+              player: teammate, card: SpanishCard(value: 6, suit: Suit.oros)),
+          PlayedCard(
+              player: rearRival, card: SpanishCard(value: 5, suit: Suit.oros)),
+        ],
+        cardsRemainingByPlayerId: {'bot': 2, 'rival': 1, 'mate': 1, 'rear': 1},
+        publiclyKnownCardsByPlayerId: {
+          'rival': [SpanishCard(value: 4, suit: Suit.oros)],
+          'mate': [SpanishCard(value: 3, suit: Suit.espadas)],
+          'rear': [SpanishCard(value: 4, suit: Suit.copas)],
+        },
+        currentPlayerId: 'bot',
+        trickLeaderId: 'rival',
+        betState: BetState(
+          acceptedLevel: BetLevel.truco,
+          proposedLevel: null,
+          proposingTeam: null,
+          respondingTeam: null,
+          lastRaisingTeam: null,
+          responsePending: false,
+        ),
+        score: {1: 0, 2: 0},
+        roundWins: {1: 1, 2: 0},
+        completedTricks: [
+          RoundResult(winner: firstWinner, playedCards: [firstWinner])
+        ],
+        visibleSignals: [],
+      );
+
+      final plans = MonteCarloCardSelector().compareHandPlans(
+        state: state,
+        config: MonteCarloDifficultyConfigs.easy,
+        samples: 4,
+        seed: 10,
+      );
+
+      expect(plans, [
+        (card: zapiti, wins: 4, netPoints: 12),
+        (card: lowCard, wins: 0, netPoints: -12),
+      ]);
+    });
+
+    test('presiona de salida sin gastar su unico Zapiti', () {
+      const king = SpanishCard(value: 12, suit: Suit.bastos);
+      const context = BotDecisionContext(
+        difficulty: 4,
+        bot: bot,
+        players: [bot, rival, teammate, rearRival],
+        hand: [
+          SpanishCard(value: 4, suit: Suit.bastos),
+          king,
+          SpanishCard(value: 5, suit: Suit.copas),
+        ],
+        hands: {},
+        playedCards: [],
+        teamRoundWins: 0,
+        opponentRoundWins: 0,
+        preserveStrongCards: false,
+        teammateHasStrongSignal: false,
+        opponentHasStrongSignal: false,
+        forceWinIfPossible: true,
+        prioritizeFirstTrick: true,
+        teammateStillToPlay: true,
+        opponentStillToPlay: true,
+      );
+
+      expect(BotPolicySelector.chooseCard(context), king);
+    });
+
+    test('AI-006 Monte Carlo recibe la mano del compañero sin revelar rivales',
         () {
       const knownCard = SpanishCard(value: 4, suit: Suit.bastos);
       final sampler = _RecordingSampler();
@@ -70,7 +152,7 @@ void main() {
             'mate': [knownCard],
             'rear': [SpanishCard(value: 5, suit: Suit.oros)],
           },
-          publiclyKnownCardsByPlayerId: {
+          teammateCardsByPlayerId: {
             'mate': [knownCard],
           },
           playedCards: [],
@@ -1147,6 +1229,7 @@ class _RecordingMonteCarloCardSelector extends MonteCarloCardSelector {
     required String botPlayerId,
     required ObservableGameState state,
     required MonteCarloDifficultyConfig config,
+    bool pickBest = false,
   }) {
     observedState = state;
     return state.botHand.first;

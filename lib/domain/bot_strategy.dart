@@ -4,6 +4,7 @@ import 'round_result.dart';
 import 'round_rules.dart';
 import 'spanish_card.dart';
 import 'bot_rollout_evaluator.dart';
+import 'bot_table_read.dart';
 import 'card_strength_comparator.dart';
 import 'zapiti_rules.dart';
 
@@ -18,6 +19,22 @@ class BotStrategy {
 
   static int strengthOf(SpanishCard card) {
     return ZapitiRules.strength(card);
+  }
+
+  static bool hasLoneZapiti(List<SpanishCard> hand) {
+    return hand.length > 1 &&
+        hand.any((card) => strengthOf(card) == 100) &&
+        hand.where((card) => strengthOf(card) >= 80).length == 1;
+  }
+
+  static bool shouldSaveZapitiBehindTeammate({
+    required int teamId,
+    required List<SpanishCard> hand,
+    required List<PlayedCard> playedCards,
+  }) {
+    return hasLoneZapiti(hand) &&
+        (BotTableRead.bestTableStrength(playedCards) ?? 0) >= 80 &&
+        BotTableRead.currentWinningTeamOnTable(playedCards) == teamId;
   }
 
   /// Elige una carta para un bot según el estado parcial de la ronda.

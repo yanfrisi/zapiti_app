@@ -21,6 +21,8 @@ class SimulationGameState {
   final String trickLeaderId;
   final BetState betState;
   final Map<int, int> score;
+  final int targetScore;
+  final bool playingAlVer;
   final Map<int, int> roundWins;
   final int roundNumber;
   final bool isRoundFinished;
@@ -38,6 +40,8 @@ class SimulationGameState {
     required this.trickLeaderId,
     required this.betState,
     required this.score,
+    this.targetScore = 30,
+    this.playingAlVer = false,
     required this.roundWins,
     required this.roundNumber,
     required this.isRoundFinished,

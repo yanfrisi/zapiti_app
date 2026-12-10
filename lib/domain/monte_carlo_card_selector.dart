@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'bot_strategy.dart';
 import 'bot_table_read.dart';
+import 'hand_rules.dart';
 import 'monte_carlo_difficulty_config.dart';
 import 'observable_game_state.dart';
 import 'player.dart';
@@ -21,7 +22,10 @@ class ScoredCard {
   const ScoredCard(this.card, this.score);
 }
 
+typedef HandPlan = ({SpanishCard card, int wins, int netPoints});
+
 class MonteCarloCardSelector {
+  static const companionHandSamples = 36;
   static const _expectedValueWeight = 1.0;
   static const _robustnessWeight = 0.24;
   static const _riskPenaltyWeight = 0.18;
@@ -43,6 +47,7 @@ class MonteCarloCardSelector {
     required String botPlayerId,
     required ObservableGameState state,
     required MonteCarloDifficultyConfig config,
+    bool pickBest = false,
   }) {
     final baseSeed = _stableSeed(
       botPlayerId: botPlayerId,
@@ -135,8 +140,69 @@ class MonteCarloCardSelector {
         .map((entry) => ScoredCard(entry.card, entry.meanScore))
         .toList()
       ..sort((a, b) => b.score.compareTo(a.score));
+    if (pickBest) return scored.first.card;
     final top = scored.take(config.topCandidateCount).toList();
     return top[random.nextInt(top.length)].card;
+  }
+
+  /// Compares every opening card against the same possible deals.
+  List<HandPlan> compareHandPlans({
+    required ObservableGameState state,
+    required MonteCarloDifficultyConfig config,
+    int samples = companionHandSamples,
+    int? seed,
+  }) {
+    final botId = state.botPlayerId;
+    final team =
+        state.players.firstWhere((player) => player.id == botId).teamId;
+    final opponent = TeamRules.opponentOf(team);
+    final profiles = _buildRolloutProfiles(
+      state: state,
+      botPlayerId: botId,
+      config: config,
+    );
+    final sampler = _samplerForConfig(config);
+    final random = Random(
+        seed ?? _stableSeed(botPlayerId: botId, state: state, config: config));
+    final deals = List.generate(samples, (_) => sampler.sample(state, random));
+    final startMargin = (state.score[team] ?? 0) - (state.score[opponent] ?? 0);
+    final plans = <HandPlan>[];
+
+    for (final card in state.botHand) {
+      var wins = 0;
+      var netPoints = 0;
+      for (final deal in deals) {
+        final initial =
+            stateFactory.create(observableState: state, possibleDeal: deal);
+        var position = engine.playCard(initial, botId, card).nextState;
+        while (!engine.isTerminal(position)) {
+          final playerId = position.currentPlayerId;
+          if (position.playerState(playerId).hand.isEmpty) break;
+          final nextCard = _rolloutChoose(
+            position,
+            playerId,
+            profiles[playerId] ?? const _RolloutProfile(),
+          );
+          position = engine.playCard(position, playerId, nextCard).nextState;
+        }
+        if (HandRules.resolve(position.completedTricks).winningTeamId == team) {
+          wins++;
+        }
+        netPoints += (position.score[team] ?? 0) -
+            (position.score[opponent] ?? 0) -
+            startMargin;
+      }
+      plans.add((card: card, wins: wins, netPoints: netPoints));
+    }
+    return plans
+      ..sort((a, b) {
+        final byPoints = b.netPoints.compareTo(a.netPoints);
+        if (byPoints != 0) return byPoints;
+        final byWins = b.wins.compareTo(a.wins);
+        return byWins != 0
+            ? byWins
+            : BotStrategy.compareByStrength(a.card, b.card);
+      });
   }
 
   PossibleDealSampler _samplerForConfig(MonteCarloDifficultyConfig config) {

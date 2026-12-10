@@ -18,6 +18,14 @@ extension _GameScreenSignalLogic on _GameScreenState {
     );
   }
 
+  bool _hasCardOrder(Player player, StrategicSignalType type) =>
+      _signalContextFor(player).hasActive(
+        type: type,
+        playerId: player.id,
+        playerTeamId: player.teamId,
+        trickIndex: _currentTrickIndex,
+      );
+
   void _recordStrategicSignal({
     required StrategicSignalType type,
     required Player issuer,

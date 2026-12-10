@@ -16,6 +16,8 @@ class ObservableGameState {
   final String trickLeaderId;
   final BetState betState;
   final Map<int, int> score;
+  final int targetScore;
+  final bool playingAlVer;
   final Map<int, int> roundWins;
   final List<RoundResult> completedTricks;
   final List<String> visibleSignals;
@@ -47,6 +49,8 @@ class ObservableGameState {
     required this.trickLeaderId,
     required this.betState,
     required this.score,
+    this.targetScore = 30,
+    this.playingAlVer = false,
     required this.roundWins,
     this.completedTricks = const <RoundResult>[],
     required this.visibleSignals,
@@ -87,9 +91,7 @@ class ObservableGameState {
       }),
       publiclyKnownCardsByPlayerId: Map.unmodifiable({
         for (final entry in publiclyKnownCardsByPlayerId.entries)
-          entry.key: List.unmodifiable([
-            for (final card in entry.value) card,
-          ]),
+          entry.key: List<SpanishCard>.unmodifiable(entry.value),
       }),
       currentPlayerId: currentPlayerId,
       trickLeaderId: trickLeaderId,

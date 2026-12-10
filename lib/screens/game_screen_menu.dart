@@ -2042,7 +2042,6 @@ class _MainMenuMultiplayerContentState
   int _connectionGeneration = 0;
   bool _sessionStarted = false;
   bool _autoEnterQueued = false;
-  _ServerConnectionState _connectionState = _ServerConnectionState.idle;
   String _status = '';
   bool _ready = false;
   bool _profileReady = false;
@@ -2097,7 +2096,6 @@ class _MainMenuMultiplayerContentState
         _roomController.text = session.activeRoomId!;
       }
       _sessionStarted = _snapshotStartsGame(session.roomSnapshot);
-      _connectionState = _ServerConnectionState.connected;
       _status = _tr('multiplayerConnectedToRoom');
 
       final mySeat = session.roomSnapshot?.seats.firstWhere(
@@ -2293,7 +2291,6 @@ class _MainMenuMultiplayerContentState
     });
     if (!mounted) return;
     setState(() {
-      _connectionState = state;
       _status = status;
       _connecting = state == _ServerConnectionState.connecting ||
           state == _ServerConnectionState.wakingServer ||
@@ -2336,7 +2333,6 @@ class _MainMenuMultiplayerContentState
       _connectedRoomId = null;
       _ready = false;
       _autoEnterQueued = false;
-      _connectionState = connectionState;
       _connecting = false;
       _teamModalShownForCurrentRoom = false;
       _teamDialogTeammatePlayerId = null;
@@ -2765,7 +2761,6 @@ class _MainMenuMultiplayerContentState
             }
           }
           _sessionStarted = _snapshotStartsGame(snapshot);
-          _connectionState = _ServerConnectionState.connected;
           _status = switch (snapshot.phase) {
             'starting' => _tr('multiplayerReadyToStart'),
             'playing' => _tr('multiplayerPhasePlaying'),
@@ -2906,7 +2901,6 @@ class _MainMenuMultiplayerContentState
             _parseFixedHands(message.payload['fixedHands']);
         setState(() {
           _sessionStarted = true;
-          _connectionState = _ServerConnectionState.connected;
           _status = _tr('multiplayerOpeningTable');
         });
         _maybeAutoEnterGame();
@@ -4123,7 +4117,6 @@ class _MainMenuMultiplayerContentState
       _sessionStarted = false;
       _ready = false;
       _teamModalShownForCurrentRoom = false;
-      _connectionState = _ServerConnectionState.disconnected;
       _connecting = false;
       _status = _tr('multiplayerLeftRoom');
     });
@@ -4390,54 +4383,6 @@ class _MainMenuMultiplayerContentState
                 Text(
                   context.tr('multiplayerLobbyBody'),
                   style: bodyStyle,
-                ),
-                const SizedBox(height: 10),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: ZapitiColors.darkBrown.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: ZapitiColors.darkBrown.withValues(alpha: 0.12),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _connectionState.icon,
-                          size: 18,
-                          color: ZapitiColors.wineRed,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _connectionState.label(context),
-                          style: bodyStyle.copyWith(
-                            color: ZapitiColors.darkBrown,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _status,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.right,
-                            style: bodyStyle.copyWith(
-                              fontSize: ((bodyStyle.fontSize ?? 12) * 0.9),
-                              color: ZapitiColors.darkBrown.withValues(
-                                alpha: 0.82,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
                 const SizedBox(height: 10),
                 DecoratedBox(

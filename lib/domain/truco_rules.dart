@@ -1,3 +1,5 @@
+import 'al_ver_rules.dart';
+
 class TrucoRules {
   const TrucoRules._();
 
@@ -120,7 +122,20 @@ class TrucoRules {
     required int teamScore,
     required int targetScore,
     required int nominalValue,
+    bool playingAlVer = false,
   }) {
+    final points =
+        _awardedPointsBeforeAlVer(teamScore, targetScore, nominalValue);
+    return playingAlVer && points < AlVerRules.playPoints
+        ? AlVerRules.playPoints
+        : points;
+  }
+
+  static int _awardedPointsBeforeAlVer(
+    int teamScore,
+    int targetScore,
+    int nominalValue,
+  ) {
     if (nominalValue >= targetScore) {
       return (targetScore - teamScore).clamp(0, targetScore);
     }

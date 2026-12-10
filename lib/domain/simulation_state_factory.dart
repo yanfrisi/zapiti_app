@@ -52,9 +52,11 @@ class DefaultSimulationStateFactory implements SimulationStateFactory {
     ];
     final totalExpected = observableState.cardsRemainingByPlayerId.values
         .fold<int>(0, (sum, count) => sum + count);
-    final totalAssigned = hands.values.fold<int>(0, (sum, hand) => sum + hand.length);
+    final totalAssigned =
+        hands.values.fold<int>(0, (sum, hand) => sum + hand.length);
     if (totalAssigned != totalExpected) {
-      throw StateError('El total de cartas no cuadra con el estado observable.');
+      throw StateError(
+          'El total de cartas no cuadra con el estado observable.');
     }
     final currentTrick = List<PlayedCard>.unmodifiable([
       for (final played in observableState.playedCards)
@@ -83,6 +85,8 @@ class DefaultSimulationStateFactory implements SimulationStateFactory {
       trickLeaderId: observableState.trickLeaderId,
       betState: observableState.betState,
       score: Map.unmodifiable(observableState.score),
+      targetScore: observableState.targetScore,
+      playingAlVer: observableState.playingAlVer,
       roundWins: Map.unmodifiable(observableState.roundWins),
       roundNumber: observableState.completedTricks.length + 1,
       isRoundFinished: false,

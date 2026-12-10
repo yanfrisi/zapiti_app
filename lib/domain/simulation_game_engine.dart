@@ -5,6 +5,7 @@ import 'simulation_events.dart';
 import 'simulation_game_state.dart';
 import 'spanish_card.dart';
 import 'team_rules.dart';
+import 'truco_rules.dart';
 
 class GameTransition {
   final SimulationGameState previousState;
@@ -90,6 +91,8 @@ class DefaultSimulationGameEngine implements SimulationGameEngine {
         trickLeaderId: state.trickLeaderId,
         betState: state.betState,
         score: state.score,
+        targetScore: state.targetScore,
+        playingAlVer: state.playingAlVer,
         roundWins: state.roundWins,
         roundNumber: state.roundNumber,
         isRoundFinished: false,
@@ -98,7 +101,8 @@ class DefaultSimulationGameEngine implements SimulationGameEngine {
         handVersion: state.handVersion,
         trickIndex: state.trickIndex,
       );
-      return GameTransition(previousState: state, nextState: nextState, events: events);
+      return GameTransition(
+          previousState: state, nextState: nextState, events: events);
     }
 
     final result = RoundRules.resolveRound(nextPlayed);
@@ -112,8 +116,15 @@ class DefaultSimulationGameEngine implements SimulationGameEngine {
     final isHandFinished = progress.isFinished;
     final isRoundFinished = true;
     if (progress.isFinished && progress.winningTeamId != null) {
-      score[progress.winningTeamId!] = (score[progress.winningTeamId!] ?? 0) +
-          state.betState.acceptedLevel.value;
+      final winner = progress.winningTeamId!;
+      final currentScore = score[winner] ?? 0;
+      final points = TrucoRules.awardedPointsForTeam(
+        teamScore: currentScore,
+        targetScore: state.targetScore,
+        nominalValue: state.betState.acceptedLevel.value,
+        playingAlVer: state.playingAlVer,
+      );
+      score[winner] = (currentScore + points).clamp(0, state.targetScore);
       events.add(ScoreChangedEvent(score: Map.unmodifiable(score)));
       events.add(RoundCompletedEvent(winningTeamId: progress.winningTeamId));
     } else if (progress.isFinished) {
@@ -129,6 +140,8 @@ class DefaultSimulationGameEngine implements SimulationGameEngine {
       trickLeaderId: winnerPlayerId,
       betState: state.betState,
       score: Map.unmodifiable(score),
+      targetScore: state.targetScore,
+      playingAlVer: state.playingAlVer,
       roundWins: Map.unmodifiable(roundWins),
       roundNumber: state.roundNumber + 1,
       isRoundFinished: isRoundFinished,
@@ -138,7 +151,8 @@ class DefaultSimulationGameEngine implements SimulationGameEngine {
       trickIndex: state.trickIndex + 1,
     );
     events.add(TrickCompletedEvent(winningTeamId: result.winningTeamId));
-    return GameTransition(previousState: state, nextState: nextState, events: events);
+    return GameTransition(
+        previousState: state, nextState: nextState, events: events);
   }
 
   @override

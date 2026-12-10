@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:zapiti_app/domain/spanish_card.dart';
+import 'package:zapiti_app/domain/played_card.dart';
+import 'package:zapiti_app/domain/round_result.dart';
 import 'package:zapiti_app/domain/suit.dart';
 import 'package:zapiti_app/domain/zapiti_game_controller.dart';
 import 'package:zapiti_app/domain/zapiti_players.dart';
@@ -818,6 +820,44 @@ void main() {
     expect(snapshot['botCardSelections'], greaterThan(0));
   });
 
+  testWidgets('el rival acepta truco con primera ganada y Zapiti en segunda',
+      (tester) async {
+    await startGame(tester);
+    final gameState = tester.state(find.byType(GameScreen)) as dynamic;
+    final game = gameState.gameController as ZapitiGameController;
+    const firstWinner = PlayedCard(
+      player: ZapitiPlayers.leftRival,
+      card: SpanishCard(value: 3, suit: Suit.oros),
+    );
+    const zapiti = PlayedCard(
+      player: ZapitiPlayers.leftRival,
+      card: SpanishCard(value: 4, suit: Suit.bastos),
+    );
+    game.startNewHand(fixedHands: const {
+      'p1': [SpanishCard(value: 5, suit: Suit.copas)],
+      'p2': [SpanishCard(value: 4, suit: Suit.copas)],
+      'p3': [SpanishCard(value: 5, suit: Suit.oros)],
+      'p4': [SpanishCard(value: 6, suit: Suit.oros)],
+    });
+    game.roundHistory.add(const RoundResult(
+      winner: firstWinner,
+      playedCards: [firstWinner],
+    ));
+    game.roundWins[TeamRules.teamTwo] = 1;
+    game.leadIndex = 3;
+    game.turnIndex = 0;
+    game.playedCards.add(zapiti);
+    game.callTruco(ZapitiPlayers.human, value: 3);
+
+    final response = gameState.resolveBotTrucoResponseForTesting();
+    await pumpTimersInSlices(tester, finishAutoBotFlow);
+    await response;
+
+    expect(game.handValue, 3);
+    expect(game.pendingTrucoValue, isNull);
+    expect(game.handFinished, isFalse);
+  });
+
   testWidgets('BET-FLOW-001 aceptar Seis sigue a carta sin reabrir Nueve',
       (tester) async {
     await startGame(tester);
@@ -1136,7 +1176,7 @@ void main() {
     expect(find.text('MULTIJUGADOR'), findsOneWidget);
     expect(find.byKey(const ValueKey('multiplayer-login')), findsOneWidget);
     expect(find.text('Usuario'), findsOneWidget);
-    expect(find.text('Contrasena'), findsOneWidget);
+    expect(find.text('Contraseña'), findsOneWidget);
     expect(find.text('ENTRAR'), findsOneWidget);
     expect(find.text('CREAR USUARIO'), findsOneWidget);
   });
@@ -1267,7 +1307,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('multiplayer-login')), findsOneWidget);
-    expect(find.text('Contrasena'), findsOneWidget);
+    expect(find.text('Contraseña'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1788,6 +1828,81 @@ void main() {
     expect(gameState.offlineRuntimeSnapshotForTesting()['pendingOrders'], 0);
   });
 
+  testWidgets('VOY A TI juega la mejor ganadora cuando ninguna queda a salvo',
+      (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await startGame(tester);
+    final gameState = tester.state(find.byType(GameScreen)) as dynamic;
+    final game = gameState.gameController as ZapitiGameController;
+    const humanCard = SpanishCard(value: 5, suit: Suit.oros);
+    const rivalCard = SpanishCard(value: 12, suit: Suit.oros);
+    const strongerCard = SpanishCard(value: 2, suit: Suit.copas);
+    gameState.setState(() {
+      game.startNewHand(fixedHands: const {
+        'p1': [humanCard],
+        'p2': [rivalCard],
+        'p3': [
+          SpanishCard(value: 5, suit: Suit.copas),
+          SpanishCard(value: 1, suit: Suit.copas),
+          strongerCard,
+        ],
+        'p4': [SpanishCard(value: 4, suit: Suit.bastos)],
+      });
+      game.leadIndex = 0;
+      game.turnIndex = 0;
+    });
+    await tester.pump();
+    await tester.tap(find.text('¡VOY A TI!'));
+    await tester.pump();
+    expect(gameState.offlineRuntimeSnapshotForTesting()['pendingOrders'], 1);
+
+    game.playCard(game.players[0], humanCard);
+    game.playCard(game.players[1], rivalCard);
+
+    expect(gameState.chooseCurrentBotCardForTesting(), strongerCard);
+    expect(gameState.offlineRuntimeSnapshotForTesting()['pendingOrders'], 0);
+  });
+
+  testWidgets('el bot que pide VOY A TI al humano guarda su carta ganadora',
+      (tester) async {
+    await startGame(tester);
+    final gameState = tester.state(find.byType(GameScreen)) as dynamic;
+    final game = gameState.gameController as ZapitiGameController;
+    const rivalLead = SpanishCard(value: 1, suit: Suit.copas);
+    const zapiti = SpanishCard(value: 4, suit: Suit.bastos);
+    const lowCard = SpanishCard(value: 12, suit: Suit.oros);
+    game.startNewHand(fixedHands: const {
+      'p1': [
+        SpanishCard(value: 2, suit: Suit.copas),
+        SpanishCard(value: 11, suit: Suit.espadas),
+      ],
+      'p2': [rivalLead],
+      'p3': [lowCard, zapiti],
+      'p4': [
+        SpanishCard(value: 12, suit: Suit.copas),
+        SpanishCard(value: 10, suit: Suit.espadas),
+      ],
+    });
+    game.leadIndex = 1;
+    game.turnIndex = 2;
+    game.hands['p2']!.remove(rivalLead);
+    game.playedCards.add(PlayedCard(player: game.players[1], card: rivalLead));
+    gameState.setBotBetRollForTesting(1.0);
+
+    final advance = gameState.advanceBotsForTesting(voyATiRoll: 0.0);
+    await pumpTimersInSlices(tester, finishAutoBotFlow);
+    await advance;
+
+    final companionPlay =
+        game.playedCards.singleWhere((play) => play.player.id == 'p3');
+    expect(companionPlay.card, lowCard);
+    expect(game.hands['p3'], [zapiti]);
+    expect(gameState.offlineRuntimeSnapshotForTesting()['pendingOrders'], 1);
+  });
+
   testWidgets('sin ven a mi el bot sale bajo para dar vision', (tester) async {
     tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1;
@@ -1917,6 +2032,51 @@ void main() {
     );
     await pumpTimersInSlices(tester, finishAutoBotFlow);
     await advance;
+  });
+
+  testWidgets('reserva el Zapiti y no truca sobre el dos del compañero',
+      (tester) async {
+    await startGame(tester);
+    final gameState = tester.state(find.byType(GameScreen)) as dynamic;
+    final game = gameState.gameController as ZapitiGameController;
+    const two = SpanishCard(value: 2, suit: Suit.oros);
+    const knight = SpanishCard(value: 11, suit: Suit.espadas);
+    const lowCard = SpanishCard(value: 12, suit: Suit.copas);
+    const zapiti = SpanishCard(value: 4, suit: Suit.bastos);
+    game.startNewHand(fixedHands: const {
+      'p1': [
+        two,
+        SpanishCard(value: 5, suit: Suit.oros),
+        SpanishCard(value: 4, suit: Suit.oros),
+      ],
+      'p2': [
+        knight,
+        SpanishCard(value: 6, suit: Suit.espadas),
+        SpanishCard(value: 5, suit: Suit.espadas),
+      ],
+      'p3': [zapiti, lowCard, SpanishCard(value: 1, suit: Suit.copas)],
+      'p4': [
+        SpanishCard(value: 6, suit: Suit.bastos),
+        SpanishCard(value: 5, suit: Suit.bastos),
+        SpanishCard(value: 4, suit: Suit.copas),
+      ],
+    });
+    game.leadIndex = 0;
+    game.turnIndex = 2;
+    game.hands['p1']!.remove(two);
+    game.hands['p2']!.remove(knight);
+    game.playedCards.addAll([
+      PlayedCard(player: game.players[0], card: two),
+      PlayedCard(player: game.players[1], card: knight),
+    ]);
+
+    final advance = gameState.advanceBotsForTesting();
+    await pumpTimersInSlices(tester, finishAutoBotFlow);
+    await advance;
+
+    expect(game.handValue, 1);
+    expect(game.hands['p3'], contains(zapiti));
+    expect(game.hands['p3'], isNot(contains(lowCard)));
   });
 
   testWidgets('no abre ventana funcional para un bot rival', (tester) async {

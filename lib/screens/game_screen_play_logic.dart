@@ -326,7 +326,10 @@ extension _GameScreenPlayLogic on _GameScreenState {
     }
   }
 
-  Future<void> _advanceBots({String? skipBetForPlayerId}) async {
+  Future<void> _advanceBots({
+    String? skipBetForPlayerId,
+    double? voyATiRoll,
+  }) async {
     if (_game.alVerState == AlVerState.awaitingDecision) {
       return;
     }
@@ -486,14 +489,16 @@ extension _GameScreenPlayLogic on _GameScreenState {
           return;
         }
 
-        final didAskHumanToWin = _maybeCompanionBotRequestsHumanVoyATi(bot);
+        final didAskHumanToWin =
+            _maybeCompanionBotRequestsHumanVoyATi(bot, roll: voyATiRoll);
         if (didAskHumanToWin) {
           await _botDelay(450);
           if (!mounted || version != _handVersion || _handFinished) return;
         }
 
         final selectorWatch = Stopwatch()..start();
-        final card = _chooseBotCard(bot, botHand);
+        final card =
+            _chooseBotCard(bot, botHand, leaveTrickToHuman: didAskHumanToWin);
         selectorWatch.stop();
         _logGameplay('bot', 'selector_end', fields: {
           'runId': runId,
@@ -564,48 +569,37 @@ extension _GameScreenPlayLogic on _GameScreenState {
     }
   }
 
-  SpanishCard _chooseBotCard(Player bot, List<SpanishCard> hand) {
+  SpanishCard _chooseBotCard(
+    Player bot,
+    List<SpanishCard> hand, {
+    bool leaveTrickToHuman = false,
+  }) {
     _botCardSelectionCountForTesting += 1;
     final teamSignal = _teamSignalsByTeam[bot.teamId];
     final opponentSignal = _opponentSignalsSeenByTeam[bot.teamId];
-    final shouldObeyVoyATi = _forceWinRequestedPlayerIds.contains(bot.id);
-    var forceWinFromOrder = shouldObeyVoyATi;
+    final shouldObeyVoyATi = _forceWinRequestedPlayerIds.contains(bot.id) ||
+        _hasCardOrder(bot, StrategicSignalType.voyATi);
     final shouldPlayHighest = _forceHighestRequestedPlayerIds.contains(bot.id);
     final shouldPlayLowest = _forceLowestRequestedPlayerIds.contains(bot.id);
-    final signaledCard = SignalRules.exactCardForSignal(teamSignal);
-    final requestedSignaledCard = _forceSignaledCardByPlayerId[bot.id];
-    final hasVoyATiOrder = _activeStrategicSignals.any(
-      (signal) =>
-          signal.type == StrategicSignalType.voyATi &&
-          signal.teamId == bot.teamId &&
-          signal.handVersion == _handVersion &&
-          signal.trickIndex == _roundHistory.length,
-    );
     final legalCards = _game.legalCardsForPlayer(bot);
-    if (hasVoyATiOrder || shouldObeyVoyATi) {
+    if (shouldObeyVoyATi) {
       _forceWinRequestedPlayerIds.remove(bot.id);
-      final bestTableStrength = _playedCards.isEmpty
-          ? -1
-          : _playedCards
-              .map((played) => ZapitiRules.strength(played.card))
-              .reduce((a, b) => a > b ? a : b);
-      final winningCards = legalCards
-          .where((card) => ZapitiRules.strength(card) > bestTableStrength)
-          .toList();
-      if (winningCards.isNotEmpty) {
-        _forceHighestRequestedPlayerIds.remove(bot.id);
-        _forceLowestRequestedPlayerIds.remove(bot.id);
-        return BotOrderPolicy.chooseOrderedCard(
-          bot: bot,
-          hand: winningCards,
-          playedCards: _playedCards,
-          players: _players,
-          hands: _hands,
-          mataRequested: false,
-          voyATiRequested: true,
-        )!;
-      }
-      forceWinFromOrder = false;
+      _forceHighestRequestedPlayerIds.remove(bot.id);
+      _forceLowestRequestedPlayerIds.remove(bot.id);
+      final card = BotOrderPolicy.chooseOrderedCard(
+        bot: bot,
+        hand: legalCards,
+        playedCards: _playedCards,
+        players: _players,
+        hands: _hands,
+        mataRequested: shouldPlayHighest,
+        voyATiRequested: true,
+      )!;
+      _logGameplay('signal', 'voy_a_ti_resolved', fields: {
+        'targetPlayerId': bot.id,
+        'selectedCard': card.toString(),
+      });
+      return card;
     }
     if (shouldPlayLowest) {
       _forceWinRequestedPlayerIds.remove(bot.id);
@@ -619,13 +613,6 @@ extension _GameScreenPlayLogic on _GameScreenState {
         hands: _hands,
         legalCards: _game.legalCardsForPlayer(bot),
       );
-    }
-    if (requestedSignaledCard != null && hand.contains(requestedSignaledCard)) {
-      _forceSignaledCardByPlayerId.remove(bot.id);
-      _forceWinRequestedPlayerIds.remove(bot.id);
-      _forceHighestRequestedPlayerIds.remove(bot.id);
-      _forceLowestRequestedPlayerIds.remove(bot.id);
-      return requestedSignaledCard;
     }
     if (shouldPlayHighest) {
       _forceWinRequestedPlayerIds.remove(bot.id);
@@ -641,11 +628,9 @@ extension _GameScreenPlayLogic on _GameScreenState {
         voyATiRequested: false,
       )!;
     }
-    if (hasVoyATiOrder && signaledCard != null && hand.contains(signaledCard)) {
-      _forceWinRequestedPlayerIds.remove(bot.id);
-      _forceHighestRequestedPlayerIds.remove(bot.id);
-      _forceLowestRequestedPlayerIds.remove(bot.id);
-      return signaledCard;
+    if (leaveTrickToHuman) {
+      return legalCards
+          .reduce((a, b) => BotStrategy.compareByStrength(a, b) <= 0 ? a : b);
     }
     final memory = BotMemoryContext.from(
       bot: bot,
@@ -655,12 +640,16 @@ extension _GameScreenPlayLogic on _GameScreenState {
     final difficulty = _botDifficultyFor(bot);
     final prioritizeFirstTrick =
         bot.teamId != _humanPlayer.teamId && _roundHistory.isEmpty;
+    final teammateCards = bot.id == _companionPlayer.id
+        ? _knownTeammateCards(bot)
+        : const <String, List<SpanishCard>>{};
     final decisionContext = BotDecisionContext(
       difficulty: difficulty,
       bot: bot,
       players: _players,
       hand: hand,
       hands: _hands,
+      teammateCardsByPlayerId: teammateCards,
       playedCards: _playedCards,
       teamRoundWins: _roundWins[bot.teamId]!,
       opponentRoundWins: _roundWins[TeamRules.opponentOf(bot.teamId)]!,
@@ -672,7 +661,6 @@ extension _GameScreenPlayLogic on _GameScreenState {
       opponentHasStrongSignal:
           _isStrongSignal(opponentSignal) && !memory.tableIsDrained,
       forceWinIfPossible: prioritizeFirstTrick ||
-          forceWinFromOrder ||
           shouldPlayHighest ||
           _shouldBotForceWin(bot, memory: memory),
       prioritizeFirstTrick: prioritizeFirstTrick,
@@ -684,15 +672,27 @@ extension _GameScreenPlayLogic on _GameScreenState {
       trickIndex: _roundHistory.length,
       betState: _betState,
       score: _score,
+      targetScore: _game.targetScore,
+      playingAlVer: _game.alVerState == AlVerState.playing &&
+          _game.alVerTeamIds.isNotEmpty,
       roundHistory: _roundHistory,
     );
     final strategicCard = BotPolicySelector.chooseCard(decisionContext);
     _forceWinRequestedPlayerIds.remove(bot.id);
     _forceHighestRequestedPlayerIds.remove(bot.id);
     _forceLowestRequestedPlayerIds.remove(bot.id);
-    return prioritizeFirstTrick
+    return prioritizeFirstTrick || teammateCards.isNotEmpty
         ? strategicCard
         : _maybeApplyDifficultyCardMistake(bot, hand, strategicCard);
+  }
+
+  Map<String, List<SpanishCard>> _knownTeammateCards(Player bot) {
+    if (_isMultiplayerMatch) return const {};
+    return {
+      for (final player in _players)
+        if (player.teamId == bot.teamId && player.id != bot.id)
+          player.id: _hands[player.id] ?? const <SpanishCard>[],
+    };
   }
 
   int _botDifficultyFor(Player bot) {
@@ -781,10 +781,14 @@ extension _GameScreenPlayLogic on _GameScreenState {
     completer.complete(true);
   }
 
-  bool _maybeCompanionBotRequestsHumanVoyATi(Player bot) {
+  bool _maybeCompanionBotRequestsHumanVoyATi(Player bot, {double? roll}) {
     if (_companionVoyATiPromptedHandVersion == _handVersion ||
         bot.id == _humanPlayer.id ||
         bot.teamId != _humanPlayer.teamId ||
+        _forceWinRequestedPlayerIds.contains(bot.id) ||
+        _forceHighestRequestedPlayerIds.contains(bot.id) ||
+        _forceLowestRequestedPlayerIds.contains(bot.id) ||
+        _hasCardOrder(bot, StrategicSignalType.voyATi) ||
         _playedCards.any((card) => card.player.id == _humanPlayer.id)) {
       return false;
     }
@@ -799,7 +803,7 @@ extension _GameScreenPlayLogic on _GameScreenState {
       opponentRoundWins: _roundWins[TeamRules.opponentOf(bot.teamId)]!,
       handValue: _handValue,
       difficulty: _botDifficultyFor(bot),
-      roll: _random.nextDouble(),
+      roll: roll ?? _random.nextDouble(),
     );
     if (!shouldAsk) return false;
 
@@ -809,7 +813,7 @@ extension _GameScreenPlayLogic on _GameScreenState {
       _recordStrategicSignal(
         type: StrategicSignalType.voyATi,
         issuer: bot,
-        targetPlayerId: bot.id,
+        targetPlayerId: _humanPlayer.id,
         label: context.tr('voyATi'),
       );
       _showTemporaryPlayerMessage(
@@ -821,6 +825,10 @@ extension _GameScreenPlayLogic on _GameScreenState {
         'botSendsVoyATi',
         params: {'name': _localizedPlayerName(bot)},
       );
+    });
+    _logGameplay('signal', 'voy_a_ti_requested', fields: {
+      'issuerPlayerId': bot.id,
+      'targetPlayerId': _humanPlayer.id,
     });
     return true;
   }

@@ -26,8 +26,8 @@ class BotOrderPolicy {
 
     // Si coinciden ambas órdenes, Mata es la más específica.
     if (mataRequested) {
-      return hand.reduce((a, b) =>
-          ZapitiRules.strength(a) >= ZapitiRules.strength(b) ? a : b);
+      return hand.reduce(
+          (a, b) => ZapitiRules.strength(a) >= ZapitiRules.strength(b) ? a : b);
     }
 
     if (voyATiRequested) {
@@ -37,6 +37,7 @@ class BotOrderPolicy {
         playedCards: playedCards,
         players: players,
         hands: hands,
+        explicitOrder: true,
       );
     }
 

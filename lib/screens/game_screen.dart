@@ -9,6 +9,7 @@ import '../domain/bot_al_ver_strategy.dart';
 import '../domain/bot_agent_difficulty.dart';
 import '../domain/bot_bet_value_evaluator.dart';
 import '../domain/bot_order_policy.dart';
+import '../domain/bot_strategy.dart';
 import '../domain/bot_ven_a_mi_strategy.dart';
 import '../domain/bot_voy_a_ti_strategy.dart';
 import '../domain/bet_state.dart';
@@ -21,6 +22,7 @@ import '../domain/difficulty_profile.dart';
 import '../domain/difficulty_strategy.dart';
 import '../domain/limited_history.dart';
 import '../domain/legal_actions.dart';
+import '../domain/observable_game_state.dart';
 import '../domain/played_card.dart';
 import '../domain/player.dart';
 import '../domain/round_result.dart';
@@ -92,53 +94,12 @@ enum _BotSpeed {
 }
 
 enum _ServerConnectionState {
-  idle,
   connecting,
   wakingServer,
   connected,
   reconnecting,
   error,
   disconnected,
-}
-
-extension on _ServerConnectionState {
-  String label(BuildContext context) {
-    switch (this) {
-      case _ServerConnectionState.idle:
-        return context.tr('multiplayerStateIdle');
-      case _ServerConnectionState.connecting:
-        return context.tr('multiplayerStateConnecting');
-      case _ServerConnectionState.wakingServer:
-        return context.tr('multiplayerStateWakingServer');
-      case _ServerConnectionState.connected:
-        return context.tr('multiplayerStateConnected');
-      case _ServerConnectionState.reconnecting:
-        return context.tr('multiplayerStateReconnecting');
-      case _ServerConnectionState.error:
-        return context.tr('multiplayerStateError');
-      case _ServerConnectionState.disconnected:
-        return context.tr('multiplayerStateDisconnected');
-    }
-  }
-
-  IconData get icon {
-    switch (this) {
-      case _ServerConnectionState.idle:
-        return Icons.info_outline;
-      case _ServerConnectionState.connecting:
-        return Icons.sync_outlined;
-      case _ServerConnectionState.wakingServer:
-        return Icons.cloud_outlined;
-      case _ServerConnectionState.connected:
-        return Icons.wifi_tethering_outlined;
-      case _ServerConnectionState.reconnecting:
-        return Icons.restart_alt_outlined;
-      case _ServerConnectionState.error:
-        return Icons.error_outline;
-      case _ServerConnectionState.disconnected:
-        return Icons.wifi_off_outlined;
-    }
-  }
 }
 
 class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
@@ -164,7 +125,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   final Set<String> _forceWinRequestedPlayerIds = {};
   final Set<String> _forceHighestRequestedPlayerIds = {};
   final Set<String> _forceLowestRequestedPlayerIds = {};
-  final Map<String, SpanishCard> _forceSignaledCardByPlayerId = {};
   final Set<String> _forceBetEvaluationRequestedPlayerIds = {};
   final Set<int> _aiTeamsConsideredTrucoThisHand = {};
   String? _companionPrivateSignalStatus;
@@ -875,7 +835,6 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       _forceWinRequestedPlayerIds.clear();
       _forceHighestRequestedPlayerIds.clear();
       _forceLowestRequestedPlayerIds.clear();
-      _forceSignaledCardByPlayerId.clear();
     });
     _humanVoyATi();
   }
@@ -1005,9 +964,8 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
   }
 
   @visibleForTesting
-  Future<void> advanceBotsForTesting() async {
-    await _advanceBots();
-  }
+  Future<void> advanceBotsForTesting({double? voyATiRoll}) =>
+      _advanceBots(voyATiRoll: voyATiRoll);
 
   @visibleForTesting
   void prepareCompanionBotTrucaTuScenarioForTesting({
@@ -1399,20 +1357,18 @@ class _GameScreenState extends State<GameScreen> with WidgetsBindingObserver {
       _recordStrategicSignal(
         type: StrategicSignalType.voyATi,
         issuer: _humanPlayer,
-        targetPlayerId: _humanPlayer.id,
+        targetPlayerId: _companionPlayer.id,
         label: label,
       );
       if (!_controlledHumanPlayerIds.contains(_companionPlayer.id) &&
           !_playedCards.any((card) => card.player.id == _companionPlayer.id)) {
         _forceWinRequestedPlayerIds.add(_companionPlayer.id);
-        final signaledCard = SignalRules.exactCardForSignal(
-          _teamSignalsByTeam[_companionPlayer.teamId],
-        );
-        if (signaledCard != null) {
-          _forceSignaledCardByPlayerId[_companionPlayer.id] = signaledCard;
-        }
         _notifyCompanionBotOrderRegistered(_companionPlayer.id);
       }
+    });
+    _logGameplay('signal', 'voy_a_ti_requested', fields: {
+      'issuerPlayerId': _humanPlayer.id,
+      'targetPlayerId': _companionPlayer.id,
     });
     _sendMultiplayerSignalToCompanion(label: label, kind: 'voy_a_ti');
   }

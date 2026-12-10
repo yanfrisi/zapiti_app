@@ -15,6 +15,7 @@ class BotVoyATiStrategy {
     required List<Player> players,
     required Map<String, List<SpanishCard>> hands,
     double riskyCardThreshold = 0.58,
+    bool explicitOrder = false,
   }) {
     final sorted = [...hand]..sort(_compareByStrength);
     if (sorted.isEmpty) {
@@ -36,6 +37,14 @@ class BotVoyATiStrategy {
         .where((card) => ZapitiRules.strength(card) > bestTableStrength)
         .toList();
     if (winningCards.isEmpty) {
+      if (explicitOrder &&
+          BotTableRead.currentWinningTeamOnTable(playedCards) != bot.teamId) {
+        return sorted
+                .where(
+                    (card) => ZapitiRules.strength(card) == bestTableStrength)
+                .firstOrNull ??
+            sorted.first;
+      }
       return sorted.first;
     }
 
@@ -57,14 +66,16 @@ class BotVoyATiStrategy {
     final cheapestWinningCard = winningCards.first;
     final cheapestRisk = winningRisks[cheapestWinningCard]!;
     final safeRisk = winningRisks[safeWinningCard]!;
-    final safeCardImprovesSecurity =
-        safeWinningCard != cheapestWinningCard &&
+    final safeCardImprovesSecurity = safeWinningCard != cheapestWinningCard &&
         cheapestRisk - safeRisk >= 0.18;
     if (safeCardImprovesSecurity) {
       return safeWinningCard;
     }
 
     final cheapestIsCostly = ZapitiRules.strength(cheapestWinningCard) >= 80;
+    if (explicitOrder && cheapestRisk >= riskyCardThreshold) {
+      return safeWinningCard;
+    }
     if (cheapestIsCostly && cheapestRisk >= riskyCardThreshold) {
       return sorted.first;
     }
@@ -247,8 +258,7 @@ class BotVoyATiStrategy {
     final teammateSavesStrength = botStrength - teammateStrength >= 8;
     final teammateImprovesSecurity =
         teammateRisk + 0.10 < botRisk || teammateStrength >= botStrength + 12;
-    final teammatePlanIsBetter =
-        teammateImprovesSecurity ||
+    final teammatePlanIsBetter = teammateImprovesSecurity ||
         teammateSavesStrength ||
         teammateCanWinCheap;
     if (!teammatePlanIsBetter) {
